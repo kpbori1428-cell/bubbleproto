@@ -13,6 +13,7 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -20,22 +21,32 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,12 +56,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationCompat
@@ -804,6 +820,38 @@ class TrackingService : LifecycleService(), ViewModelStoreOwner, SavedStateRegis
 
 // ==================== BUBBLE COMPOSABLE ====================
 
+data class BubbleDesignState(
+    val collapsedSize: Float = 64f,
+    val expandedPadding: Float = 12f,
+    val expandedSpacing: Float = 6f,
+    val expandedCornerRadius: Float = 16f,
+    val progressBarHeight: Float = 20f,
+    val plusButtonSize: Float = 32f,
+    val playButtonSize: Float = 36f,
+    val playIconSize: Float = 20f,
+    val textFontSize: Float = 10f,
+    val collapsedIconSize: Float = 14f,
+    val collapsedTextSize: Float = 9f,
+    val expandedWidth: Float = 120f,
+    val tonalElevation: Float = 8f,
+    val shadowElevation: Float = 8f,
+    val bubbleAlpha: Float = 0.95f,
+    val keypadButtonSize: Float = 56f,
+    val keypadOkHeight: Float = 48f,
+    val keypadFontSize: Float = 20f,
+    val keypadOkFontSize: Float = 18f,
+    val keypadSpacing: Float = 4f,
+    val containerPadding: Float = 16f,
+    val containerSpacing: Float = 8f,
+    val innerSpacing: Float = 2f,
+    val alertFontSize: Float = 10f,
+    val plusTextSize: Float = 18f,
+    val goalTextSize: Float = 12f,
+    val collapsedReserveTextSize: Float = 8f,
+    val textAlpha: Float = 0.7f,
+    val progressBarCornerRadius: Float = 10f
+)
+
 enum class BubbleProtoState {
     IDLE,
     EXPANDED,
@@ -812,13 +860,23 @@ enum class BubbleProtoState {
     ASK_GOAL,
     ASK_ENTRY_AMOUNT,
     ASK_ROUTE_KM,
-    SHOW_ROUTE_ALERT
+    SHOW_ROUTE_ALERT,
+    EDIT_DESIGN,
+    EDITOR_GENERAL,
+    EDITOR_ZOOM,
+    EDITOR_HIERARCHY,
+    EDITOR_FOCUS
 }
 
 @Composable
 fun NumericKeypad(
     onComplete: (Double) -> Unit,
-    palette: istudio.cl.regkm.ui.theme.AppColors.ProtoColorPalette? = null
+    palette: istudio.cl.regkm.ui.theme.AppColors.ProtoColorPalette? = null,
+    buttonSize: Float = 56f,
+    okHeight: Float = 48f,
+    fontSize: Float = 20f,
+    okFontSize: Float = 18f,
+    spacing: Float = 4f
 ) {
     val bgButton = palette?.keypadButtonBg ?: androidx.compose.ui.graphics.Color(0xFF4E342E)
     val bgOk = palette?.keypadOkBg ?: androidx.compose.ui.graphics.Color(0xFFE65100)
@@ -828,7 +886,7 @@ fun NumericKeypad(
     val displayColor = palette?.keypadDisplay ?: androidx.compose.ui.graphics.Color(0xFFFFFFFF)
 
     var textValue by remember { mutableStateOf("") }
-    Column(modifier = Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier = Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(spacing.dp)) {
         Text(
             text = textValue.ifEmpty { "0" },
             style = MaterialTheme.typography.titleLarge,
@@ -843,7 +901,7 @@ fun NumericKeypad(
             listOf("OK")
         )
         for (row in rows) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(spacing.dp)) {
                 for (key in row) {
                     val btnColor = when (key) {
                         "OK" -> bgOk
@@ -860,14 +918,121 @@ fun NumericKeypad(
                                 else -> textValue += key
                             }
                         },
-                        modifier = if (key == "OK") Modifier.fillMaxWidth().height(48.dp) else Modifier.size(56.dp),
+                        modifier = if (key == "OK") Modifier.fillMaxWidth().height(okHeight.dp) else Modifier.size(buttonSize.dp),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
                         colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                             containerColor = btnColor,
                             contentColor = btnTextColor
                         )
                     ) {
-                        Text(key, fontSize = if (key == "OK") 18.sp else 20.sp, fontWeight = if (key == "OK") FontWeight.Bold else FontWeight.Normal, color = btnTextColor)
+                        Text(key, fontSize = (if (key == "OK") okFontSize else fontSize).sp, fontWeight = if (key == "OK") FontWeight.Bold else FontWeight.Normal, color = btnTextColor)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun BubblePreview(
+    collapsedSize: Float,
+    expandedPadding: Float,
+    expandedSpacing: Float,
+    expandedCornerRadius: Float,
+    progressBarHeight: Float,
+    plusButtonSize: Float,
+    playButtonSize: Float,
+    playIconSize: Float,
+    textFontSize: Float,
+    collapsedIconSize: Float,
+    collapsedTextSize: Float,
+    expandedWidth: Float,
+    tonalElevation: Float,
+    shadowElevation: Float,
+    bubbleAlpha: Float,
+    innerSpacing: Float,
+    alertFontSize: Float,
+    plusTextSize: Float,
+    goalTextSize: Float,
+    collapsedReserveTextSize: Float,
+    textAlpha: Float,
+    progressBarCornerRadius: Float,
+    protoPalette: istudio.cl.regkm.ui.theme.AppColors.ProtoColorPalette?,
+    protoTextColor: androidx.compose.ui.graphics.Color
+) {
+    val barFillColor = protoPalette?.keypadOkBg ?: MaterialTheme.colorScheme.primary
+    val barTrackColor = protoPalette?.keypadButtonBg ?: MaterialTheme.colorScheme.surfaceVariant
+    val bubbleColor = protoPalette?.bubbleBackground ?: MaterialTheme.colorScheme.primaryContainer
+
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text("Vista Previa", fontWeight = FontWeight.Bold, color = protoTextColor)
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Preview Collapsed
+            Surface(
+                modifier = Modifier.size(collapsedSize.dp),
+                shape = CircleShape,
+                color = bubbleColor.copy(alpha = bubbleAlpha),
+                tonalElevation = tonalElevation.dp,
+                shadowElevation = shadowElevation.dp
+            ) {
+                Box(modifier = Modifier.size(collapsedSize.dp)) {
+                    Canvas(modifier = Modifier.size(collapsedSize.dp)) {
+                        drawArc(color = barFillColor, startAngle = -90f, sweepAngle = 180f, useCenter = true)
+                    }
+                    Column(
+                        modifier = Modifier.size(collapsedSize.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text("1.2", fontSize = collapsedTextSize.sp, color = androidx.compose.ui.graphics.Color.White)
+                        Icon(Icons.Default.MyLocation, null, tint = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.8f), modifier = Modifier.size(collapsedIconSize.dp))
+                        Text("10 km", fontSize = collapsedReserveTextSize.sp, color = androidx.compose.ui.graphics.Color.White.copy(alpha = textAlpha))
+                    }
+                }
+            }
+
+            // Preview Expanded (Mini)
+            Surface(
+                modifier = Modifier.clip(RoundedCornerShape(expandedCornerRadius.dp)),
+                color = bubbleColor.copy(alpha = bubbleAlpha),
+                tonalElevation = tonalElevation.dp,
+                shadowElevation = shadowElevation.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .width(expandedWidth.dp)
+                        .padding(expandedPadding.dp),
+                    verticalArrangement = Arrangement.spacedBy(expandedSpacing.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(modifier = Modifier.size(plusButtonSize.dp), shape = CircleShape, color = barFillColor) {
+                            Box(contentAlignment = Alignment.Center) { Text("+", color = androidx.compose.ui.graphics.Color.White, fontSize = plusTextSize.sp) }
+                        }
+                        Text("$15K", fontSize = goalTextSize.sp, color = protoTextColor.copy(alpha = textAlpha))
+                    }
+                    Box(modifier = Modifier.fillMaxWidth().height(progressBarHeight.dp).clip(RoundedCornerShape(progressBarCornerRadius.dp)).background(barTrackColor)) {
+                        Box(modifier = Modifier.fillMaxHeight().fillMaxWidth(0.5f).clip(RoundedCornerShape(progressBarCornerRadius.dp)).background(barFillColor))
+                        Text("$7K", fontSize = textFontSize.sp, color = androidx.compose.ui.graphics.Color.White, modifier = Modifier.align(Alignment.Center))
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(innerSpacing.dp)) {
+                            Text("⚠️", fontSize = alertFontSize.sp)
+                            Text("10 km", fontSize = textFontSize.sp, color = protoTextColor.copy(alpha = textAlpha))
+                        }
+                        Text("1.2 km", fontSize = textFontSize.sp, color = protoTextColor.copy(alpha = textAlpha))
                     }
                 }
             }
@@ -904,6 +1069,24 @@ fun BubbleContent(
     var entryTypeBuffer by remember { mutableStateOf("") }
     var routeAlertMessage by remember { mutableStateOf("") }
 
+    var showConsolidateDialog by remember { mutableStateOf(false) }
+
+    var design by remember { mutableStateOf(BubbleDesignState()) }
+    var designSnapshot by remember { mutableStateOf<BubbleDesignState?>(null) }
+    var previousDesign by remember { mutableStateOf<BubbleDesignState?>(null) }
+
+    fun captureSnapshot() {
+        designSnapshot = design.copy()
+        previousDesign = design.copy()
+    }
+
+    var selectedTab by remember { mutableStateOf("TAM") }
+    var collisionActive by remember { mutableStateOf(false) }
+    var selectedElementId by remember { mutableStateOf<String?>(null) }
+    var highlightedElementId by remember { mutableStateOf<String?>(null) }
+    var zoomCenter by remember { mutableStateOf(Offset.Zero) }
+    var zoomScale by remember { mutableStateOf(1f) }
+
     val isProto = appMode == "PROTO"
     
     val bubbleColor = if (isProto && protoPalette != null) protoPalette.bubbleBackground else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f)
@@ -912,22 +1095,123 @@ fun BubbleContent(
 
     // ==================== MODO PROTO ====================
     if (isProto) {
-        Surface(
-            modifier = Modifier
-                .pointerInput(protoState) {
-                    detectDragGestures { change, dragAmount ->
-                        change.consume()
-                        if (protoState == BubbleProtoState.IDLE) {
-                            onDrag(dragAmount.x, dragAmount.y)
+        val isEditing = protoState == BubbleProtoState.EDITOR_GENERAL ||
+                        protoState == BubbleProtoState.EDITOR_ZOOM ||
+                        protoState == BubbleProtoState.EDITOR_HIERARCHY ||
+                        protoState == BubbleProtoState.EDITOR_FOCUS
+
+        val animatedScale by animateFloatAsState(targetValue = if (protoState == BubbleProtoState.EDITOR_ZOOM || protoState == BubbleProtoState.EDITOR_HIERARCHY || protoState == BubbleProtoState.EDITOR_FOCUS) 2.5f else 1f, label = "zoomScale")
+
+        Box(contentAlignment = Alignment.Center) {
+            // Silueta fantasma (Fase 5)
+            if (isEditing && previousDesign != null) {
+                Surface(
+                    modifier = Modifier
+                        .graphicsLayer {
+                            scaleX = animatedScale
+                            scaleY = animatedScale
+                            if (protoState == BubbleProtoState.EDITOR_ZOOM || protoState == BubbleProtoState.EDITOR_HIERARCHY || protoState == BubbleProtoState.EDITOR_FOCUS) {
+                                translationX = -zoomCenter.x * (animatedScale - 1)
+                                translationY = -zoomCenter.y * (animatedScale - 1)
+                            }
+                        }
+                        .clip(RoundedCornerShape(previousDesign!!.expandedCornerRadius.dp)),
+                    color = androidx.compose.ui.graphics.Color.Transparent,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color.Gray.copy(alpha = 0.5f))
+                ) {
+                    Box(modifier = Modifier.size(previousDesign!!.expandedWidth.dp, 100.dp)) // Placeholder silueta
+                }
+            }
+
+            // Controles Globales (V / X)
+            if (isEditing) {
+                Row(
+                    modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    androidx.compose.material3.IconButton(onClick = {
+                        // Fase 6: Restaurar Todo
+                        designSnapshot?.let {
+                            design = it.copy()
+                        }
+                        protoState = BubbleProtoState.IDLE
+                    }) {
+                        Icon(Icons.Default.Close, contentDescription = "Cancelar", tint = androidx.compose.ui.graphics.Color.Red)
+                    }
+
+                    if (protoState == BubbleProtoState.EDITOR_ZOOM || protoState == BubbleProtoState.EDITOR_HIERARCHY || protoState == BubbleProtoState.EDITOR_FOCUS) {
+                        androidx.compose.material3.IconButton(onClick = {
+                            protoState = if (protoState == BubbleProtoState.EDITOR_FOCUS) BubbleProtoState.EDITOR_ZOOM else BubbleProtoState.EDITOR_GENERAL
+                        }) {
+                            Icon(Icons.Default.ArrowBack, contentDescription = "Atrás", tint = androidx.compose.ui.graphics.Color.White)
+                        }
+                    }
+
+                    androidx.compose.material3.IconButton(onClick = {
+                        // Fase 6: Consolidación
+                        showConsolidateDialog = true
+                    }) {
+                        Icon(Icons.Default.Check, contentDescription = "Confirmar", tint = androidx.compose.ui.graphics.Color.Green)
+                    }
+                }
+            }
+
+            if (showConsolidateDialog) {
+                Surface(
+                    modifier = Modifier.padding(16.dp).align(Alignment.Center),
+                    shape = RoundedCornerShape(8.dp),
+                    color = androidx.compose.ui.graphics.Color.DarkGray,
+                    tonalElevation = 8.dp
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("¿Consolidar cambios?", color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            androidx.compose.material3.Button(onClick = {
+                                showConsolidateDialog = false
+                                previousDesign = design.copy()
+                                protoState = BubbleProtoState.IDLE
+                            }) {
+                                Text("Guardar y Aplicar")
+                            }
+                            androidx.compose.material3.Button(
+                                onClick = {
+                                    showConsolidateDialog = false
+                                    design = designSnapshot?.copy() ?: design
+                                    protoState = BubbleProtoState.IDLE
+                                },
+                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = androidx.compose.ui.graphics.Color.Red)
+                            ) {
+                                Text("Restaurar Todo")
+                            }
                         }
                     }
                 }
-                .clip(RoundedCornerShape(if (protoState == BubbleProtoState.IDLE) 50 else 16)),
-            color = bubbleColor,
-            tonalElevation = 8.dp,
-            shadowElevation = 8.dp
-        ) {
-            when (protoState) {
+            }
+
+            Surface(
+                modifier = Modifier
+                    .graphicsLayer {
+                        scaleX = animatedScale
+                        scaleY = animatedScale
+                        if (protoState == BubbleProtoState.EDITOR_ZOOM || protoState == BubbleProtoState.EDITOR_HIERARCHY || protoState == BubbleProtoState.EDITOR_FOCUS) {
+                            translationX = -zoomCenter.x * (animatedScale - 1)
+                            translationY = -zoomCenter.y * (animatedScale - 1)
+                        }
+                    }
+                    .pointerInput(protoState) {
+                        detectDragGestures { change, dragAmount ->
+                            change.consume()
+                            if (protoState == BubbleProtoState.IDLE) {
+                                onDrag(dragAmount.x, dragAmount.y)
+                            }
+                        }
+                    }
+                .clip(RoundedCornerShape(if (protoState == BubbleProtoState.IDLE) 50.dp else design.expandedCornerRadius.dp)),
+            color = bubbleColor.copy(alpha = design.bubbleAlpha),
+            tonalElevation = design.tonalElevation.dp,
+            shadowElevation = design.shadowElevation.dp
+            ) {
+                when (protoState) {
                 // --- COLAPSADA: círculo con progreso visual ---
                 BubbleProtoState.IDLE -> {
                     val goal by TrackingService.protoGoal.collectAsState()
@@ -940,7 +1224,7 @@ fun BubbleContent(
 
                     Surface(
                         modifier = Modifier
-                            .size(64.dp)
+                            .size(design.collapsedSize.dp)
                             .pointerInput(Unit) {
                                 detectTapGestures(
                                     onPress = {
@@ -955,9 +1239,9 @@ fun BubbleContent(
                         color = androidx.compose.ui.graphics.Color.Transparent
                     ) {
                         // Fondo circular con progreso visual
-                        Box(modifier = Modifier.size(64.dp)) {
+                        Box(modifier = Modifier.size(design.collapsedSize.dp)) {
                             // Track (fondo)
-                            androidx.compose.foundation.Canvas(modifier = Modifier.size(64.dp)) {
+                            androidx.compose.foundation.Canvas(modifier = Modifier.size(design.collapsedSize.dp)) {
                                 drawArc(
                                     color = barFillColor.copy(alpha = 0.2f),
                                     startAngle = -90f,
@@ -966,7 +1250,7 @@ fun BubbleContent(
                                 )
                             }
                             // Progreso (relleno)
-                            androidx.compose.foundation.Canvas(modifier = Modifier.size(64.dp)) {
+                            androidx.compose.foundation.Canvas(modifier = Modifier.size(design.collapsedSize.dp)) {
                                 drawArc(
                                     color = barFillColor,
                                     startAngle = -90f,
@@ -976,25 +1260,25 @@ fun BubbleContent(
                             }
                             // Textos encima
                             Column(
-                                modifier = Modifier.size(64.dp),
+                                modifier = Modifier.size(design.collapsedSize.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
                                 // KM recorridos arriba
                                 Text(
                                     text = String.format(Locale.getDefault(), "%.1f", distance),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = design.collapsedTextSize.sp),
                                     fontWeight = FontWeight.Bold,
                                     color = androidx.compose.ui.graphics.Color.White
                                 )
                                 // Ícono central
-                                Icon(Icons.Default.MyLocation, contentDescription = null, tint = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.8f), modifier = Modifier.size(14.dp))
+                                Icon(Icons.Default.MyLocation, contentDescription = null, tint = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.8f), modifier = Modifier.size(design.collapsedIconSize.dp))
                                 // KM autonomía abajo
                                 Text(
                                     text = if (fuelAlert) "⚠️${String.format(Locale.getDefault(), "%.0f", rangeKm)}"
                                            else String.format(Locale.getDefault(), "%.0f km", rangeKm),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
-                                    color = if (fuelAlert) alertColor else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.7f)
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = design.collapsedReserveTextSize.sp),
+                                    color = if (fuelAlert) alertColor else androidx.compose.ui.graphics.Color.White.copy(alpha = design.textAlpha)
                                 )
                             }
                         }
@@ -1016,8 +1300,10 @@ fun BubbleContent(
                     val missingText = if (missing >= 1000) "\$${kotlin.math.ceil(missing / 1000).toInt()}K" else "\$${kotlin.math.ceil(missing).toInt()}"
 
                     Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        modifier = Modifier
+                            .width(design.expandedWidth.dp)
+                            .padding(design.expandedPadding.dp),
+                        verticalArrangement = Arrangement.spacedBy(design.expandedSpacing.dp)
                     ) {
                         // Fila superior: "+" izquierda, Meta derecha
                         Row(
@@ -1028,7 +1314,7 @@ fun BubbleContent(
                             // Botón "+"
                             Surface(
                                 modifier = Modifier
-                                    .size(32.dp)
+                                    .size(design.plusButtonSize.dp)
                                     .pointerInput(Unit) {
                                         detectTapGestures(onTap = {
                                             if (!hasActiveSession) {
@@ -1042,15 +1328,15 @@ fun BubbleContent(
                                 shape = CircleShape,
                                 color = barFillColor
                             ) {
-                                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(32.dp)) {
-                                    Text("+", fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White, fontSize = 18.sp)
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(design.plusButtonSize.dp)) {
+                                    Text("+", fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White, fontSize = design.plusTextSize.sp)
                                 }
                             }
                             // Meta
                             Text(
                                 text = goalText,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = protoTextColor.copy(alpha = 0.7f)
+                                style = MaterialTheme.typography.labelMedium.copy(fontSize = design.goalTextSize.sp),
+                                color = protoTextColor.copy(alpha = design.textAlpha)
                             )
                         }
 
@@ -1058,23 +1344,29 @@ fun BubbleContent(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(20.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .height(design.progressBarHeight.dp)
+                                .clip(RoundedCornerShape(design.progressBarCornerRadius.dp))
                                 .background(barTrackColor)
                                 .pointerInput(Unit) {
-                                    detectTapGestures(onTap = { protoState = BubbleProtoState.IDLE })
+                                    detectTapGestures(
+                                        onTap = { protoState = BubbleProtoState.IDLE },
+                                        onLongPress = {
+                                            captureSnapshot()
+                                            protoState = BubbleProtoState.EDITOR_GENERAL
+                                        }
+                                    )
                                 }
                         ) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxHeight()
                                     .fillMaxWidth(fraction = progress)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(design.progressBarCornerRadius.dp))
                                     .background(barFillColor)
                             )
                             Text(
                                 text = missingText,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = design.textFontSize.sp),
                                 fontWeight = FontWeight.Bold,
                                 color = androidx.compose.ui.graphics.Color.White,
                                 modifier = Modifier.align(Alignment.Center)
@@ -1091,22 +1383,22 @@ fun BubbleContent(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             // KM autonomía
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(innerSpacing.dp)) {
                                 if (fuelAlert) {
-                                    Text("⚠️", fontSize = 10.sp)
+                                    Text("⚠️", fontSize = alertFontSize.sp)
                                 }
                                 Text(
                                     text = "${String.format(Locale.getDefault(), "%.1f", rangeKm)} km",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                    color = if (fuelAlert) alertColor else protoTextColor.copy(alpha = 0.7f),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = design.textFontSize.sp),
+                                    color = if (fuelAlert) alertColor else protoTextColor.copy(alpha = design.textAlpha),
                                     fontWeight = if (fuelAlert) FontWeight.Bold else FontWeight.Normal
                                 )
                             }
                             // KM recorridos
                             Text(
                                 text = "${String.format(Locale.getDefault(), "%.1f", distance)} km",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                color = protoTextColor.copy(alpha = 0.7f)
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = design.textFontSize.sp),
+                                color = protoTextColor.copy(alpha = design.textAlpha)
                             )
                         }
 
@@ -1127,7 +1419,7 @@ fun BubbleContent(
                                         protoState = BubbleProtoState.IDLE
                                     }
                                 },
-                                modifier = Modifier.size(36.dp),
+                                modifier = Modifier.size(design.playButtonSize.dp),
                                 colors = IconButtonDefaults.iconButtonColors(
                                     containerColor = if (isTracking) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
                                     contentColor = if (isTracking) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onPrimary
@@ -1136,7 +1428,7 @@ fun BubbleContent(
                                 Icon(
                                     if (isTracking) Icons.Default.Pause else Icons.Default.PlayArrow,
                                     contentDescription = if (isTracking) "Pause" else "Play",
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(design.playIconSize.dp)
                                 )
                             }
                         }
@@ -1145,63 +1437,63 @@ fun BubbleContent(
 
                 // --- MENÚ DE DATOS (sin Reanudar) ---
                 BubbleProtoState.ADD_DATA_MENU -> {
-                    Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Registrar:", fontWeight = FontWeight.Bold, color = protoTextColor)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            androidx.compose.material3.Button(onClick = { entryTypeBuffer = "BENCINA"; protoState = BubbleProtoState.ASK_ENTRY_AMOUNT }) { Text("Bencina") }
-                            androidx.compose.material3.Button(onClick = { entryTypeBuffer = "INGRESO"; protoState = BubbleProtoState.ASK_ENTRY_AMOUNT }) { Text("Ingreso") }
+                    Column(modifier = Modifier.padding(design.containerPadding.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(design.containerSpacing.dp)) {
+                        Text("Registrar:", fontWeight = FontWeight.Bold, color = protoTextColor, fontSize = design.textFontSize.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(design.containerSpacing.dp)) {
+                            androidx.compose.material3.Button(onClick = { entryTypeBuffer = "BENCINA"; protoState = BubbleProtoState.ASK_ENTRY_AMOUNT }) { Text("Bencina", fontSize = design.textFontSize.sp) }
+                            androidx.compose.material3.Button(onClick = { entryTypeBuffer = "INGRESO"; protoState = BubbleProtoState.ASK_ENTRY_AMOUNT }) { Text("Ingreso", fontSize = design.textFontSize.sp) }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(design.containerSpacing.dp)) {
                             androidx.compose.material3.Button(
                                 onClick = { protoState = BubbleProtoState.ASK_ROUTE_KM },
                                 colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = protoPalette?.routeButtonBg ?: androidx.compose.ui.graphics.Color(0xFF1565C0))
-                            ) { Text("Ruta") }
+                            ) { Text("Ruta", fontSize = design.textFontSize.sp) }
                             androidx.compose.material3.Button(
                                 onClick = { entryTypeBuffer = "GASTO"; protoState = BubbleProtoState.ASK_ENTRY_AMOUNT },
                                 colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                            ) { Text("Gasto") }
+                            ) { Text("Gasto", fontSize = design.textFontSize.sp) }
                         }
                     }
                 }
 
-                // --- Keypads y alertas (sin cambios en lógica) ---
+                // --- Keypads y alertas ---
                 BubbleProtoState.ASK_INITIAL_FUEL -> {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("Litros tanque actual:", fontWeight = FontWeight.Bold, color = protoTextColor)
+                    Column(modifier = Modifier.padding(design.containerPadding.dp)) {
+                        Text("Litros tanque actual:", fontWeight = FontWeight.Bold, color = protoTextColor, fontSize = design.textFontSize.sp)
                         NumericKeypad(onComplete = { value ->
                             initialFuelBuffer = value
                             protoState = BubbleProtoState.ASK_GOAL
-                        }, palette = protoPalette)
+                        }, palette = protoPalette, buttonSize = design.keypadButtonSize, okHeight = design.keypadOkHeight, fontSize = design.keypadFontSize, okFontSize = design.keypadOkFontSize, spacing = design.keypadSpacing)
                     }
                 }
 
                 BubbleProtoState.ASK_GOAL -> {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("Meta (\$):", fontWeight = FontWeight.Bold, color = protoTextColor)
+                    Column(modifier = Modifier.padding(design.containerPadding.dp)) {
+                        Text("Meta (\$):", fontWeight = FontWeight.Bold, color = protoTextColor, fontSize = design.textFontSize.sp)
                         NumericKeypad(onComplete = { goal ->
                             protoState = BubbleProtoState.IDLE
                             onPlay(goal, initialFuelBuffer)
-                        }, palette = protoPalette)
+                        }, palette = protoPalette, buttonSize = design.keypadButtonSize, okHeight = design.keypadOkHeight, fontSize = design.keypadFontSize, okFontSize = design.keypadOkFontSize, spacing = design.keypadSpacing)
                     }
                 }
 
                 BubbleProtoState.ASK_ENTRY_AMOUNT -> {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(modifier = Modifier.padding(design.containerPadding.dp)) {
                         Text(
                             text = if (entryTypeBuffer == "BENCINA") "Litros de bencina:" else "Monto para $entryTypeBuffer:",
-                            fontWeight = FontWeight.Bold, color = protoTextColor
+                            fontWeight = FontWeight.Bold, color = protoTextColor, fontSize = design.textFontSize.sp
                         )
                         NumericKeypad(onComplete = { amount ->
                             onAddProtoEntry(entryTypeBuffer, amount)
                             protoState = BubbleProtoState.IDLE
                             onPlay(null, null)
-                        }, palette = protoPalette)
+                        }, palette = protoPalette, buttonSize = design.keypadButtonSize, okHeight = design.keypadOkHeight, fontSize = design.keypadFontSize, okFontSize = design.keypadOkFontSize, spacing = design.keypadSpacing)
                     }
                 }
 
                 BubbleProtoState.ASK_ROUTE_KM -> {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("KM de la ruta:", fontWeight = FontWeight.Bold, color = protoTextColor)
+                    Column(modifier = Modifier.padding(design.containerPadding.dp)) {
+                        Text("KM de la ruta:", fontWeight = FontWeight.Bold, color = protoTextColor, fontSize = design.textFontSize.sp)
                         NumericKeypad(onComplete = { routeKm ->
                             val totalFuelLiters = cachedProtoEntries
                                 .filter { it.type == "BENCINA" }
@@ -1220,17 +1512,376 @@ fun BubbleContent(
                                 "✅ Alcanza.\nActual: ${String.format(Locale.getDefault(), "%.1f", currentFuel)} L\nUsarás: ${String.format(Locale.getDefault(), "%.1f", fuelNeeded)} L\nSobrante: ${String.format(Locale.getDefault(), "%.1f", fuelAfterRoute)} L (${String.format(Locale.getDefault(), "%.0f", rangeAfterRoute)} km)"
                             }
                             protoState = BubbleProtoState.SHOW_ROUTE_ALERT
-                        }, palette = protoPalette)
+                        }, palette = protoPalette, buttonSize = design.keypadButtonSize, okHeight = design.keypadOkHeight, fontSize = design.keypadFontSize, okFontSize = design.keypadOkFontSize, spacing = design.keypadSpacing)
                     }
                 }
 
                 BubbleProtoState.SHOW_ROUTE_ALERT -> {
-                    Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(routeAlertMessage, fontWeight = FontWeight.Bold, color = protoTextColor)
+                    Column(modifier = Modifier.padding(design.containerPadding.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(design.containerSpacing.dp)) {
+                        Text(routeAlertMessage, fontWeight = FontWeight.Bold, color = protoTextColor, fontSize = design.textFontSize.sp)
                         androidx.compose.material3.Button(
                             onClick = { onPlay(null, null); protoState = BubbleProtoState.IDLE },
                             colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                        ) { Text("Entendido") }
+                        ) { Text("Entendido", fontSize = design.textFontSize.sp) }
+                    }
+                }
+
+                BubbleProtoState.EDITOR_GENERAL -> {
+                    // Vista General del Editor
+                    Box(modifier = Modifier.size(expandedWidth.dp, 200.dp).pointerInput(Unit) {
+                        detectTapGestures { offset ->
+                            zoomCenter = offset
+                            protoState = BubbleProtoState.EDITOR_ZOOM
+                        }
+                    }) {
+                        // Renderizar versión expandida para selección
+                        // (Aquí iría el contenido de EXPANDED simplificado para selección)
+                        Text("Modo Editor: Toca para Zoom", color = protoTextColor, modifier = Modifier.align(Alignment.Center))
+                    }
+                }
+
+                BubbleProtoState.EDITOR_ZOOM -> {
+                    // Vista con Zoom
+                    Box(modifier = Modifier.size(expandedWidth.dp, 200.dp).pointerInput(Unit) {
+                        detectTapGestures { offset ->
+                            protoState = BubbleProtoState.EDITOR_HIERARCHY
+                        }
+                    }) {
+                    }
+                }
+
+                BubbleProtoState.EDITOR_FOCUS -> {
+                    Column(modifier = Modifier.size(design.expandedWidth.dp, 400.dp)) {
+                        // Área central con elemento enfocado y efecto de brillo
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.7f))
+                                .padding(8.dp)
+                                .then(
+                                    if (collisionActive) Modifier.background(androidx.compose.ui.graphics.Color.Red.copy(alpha = 0.2f))
+                                    else Modifier
+                                )
+                        ) {
+                            Text("Enfoque: $selectedElementId", color = androidx.compose.ui.graphics.Color.White, modifier = Modifier.align(Alignment.Center))
+                        }
+
+                        // Panel de herramientas inferior
+                        Column(modifier = Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Color.DarkGray)) {
+                            // Selector de Propiedad (Pestañas)
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                listOf("POS", "TAM", "PAD", "MAR").forEach { tab ->
+                                    androidx.compose.material3.TextButton(onClick = { selectedTab = tab }) {
+                                        Text(tab, color = if (selectedTab == tab) androidx.compose.ui.graphics.Color.Yellow else androidx.compose.ui.graphics.Color.White, fontSize = 9.sp)
+                                    }
+                                }
+                            }
+
+                            // Control Maestro (Slider + Botones +/-)
+                            val propValue = when(selectedTab) {
+                                "TAM" -> design.collapsedSize
+                                "PAD" -> design.expandedPadding
+                                "POS" -> design.expandedWidth // Simulado
+                                "MAR" -> design.expandedSpacing
+                                else -> 0f
+                            }
+
+                            Slider(
+                                value = propValue,
+                                onValueChange = { newValue ->
+                                    design = when(selectedTab) {
+                                        "TAM" -> design.copy(collapsedSize = newValue)
+                                        "PAD" -> design.copy(expandedPadding = newValue)
+                                        "MAR" -> design.copy(expandedSpacing = newValue)
+                                        else -> design
+                                    }
+                                    collisionActive = newValue > 100f // Simulación de colisión
+                                },
+                                valueRange = 0f..200f,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+
+                            // Ajustes Finos (Joystick / Botones)
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                                androidx.compose.material3.IconButton(onClick = {
+                                    // Ajuste fino 1dp / 8dp (toque corto/largo simulado)
+                                    design = when(selectedTab) {
+                                        "TAM" -> design.copy(collapsedSize = design.collapsedSize - 1f)
+                                        "PAD" -> design.copy(expandedPadding = design.expandedPadding - 1f)
+                                        else -> design
+                                    }
+                                }) { Text("-", color = androidx.compose.ui.graphics.Color.White) }
+
+                                Text("${propValue.toInt()}dp", color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold)
+
+                                androidx.compose.material3.IconButton(onClick = {
+                                    design = when(selectedTab) {
+                                        "TAM" -> design.copy(collapsedSize = design.collapsedSize + 1f)
+                                        "PAD" -> design.copy(expandedPadding = design.expandedPadding + 1f)
+                                        else -> design
+                                    }
+                                }) { Text("+", color = androidx.compose.ui.graphics.Color.White) }
+                            }
+
+                            // D-pad para Posición
+                            if (selectedTab == "POS") {
+                                Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(Icons.Default.KeyboardArrowUp, null, tint = androidx.compose.ui.graphics.Color.White)
+                                    Row {
+                                        Icon(Icons.Default.KeyboardArrowLeft, null, tint = androidx.compose.ui.graphics.Color.White)
+                                        Icon(Icons.Default.KeyboardArrowRight, null, tint = androidx.compose.ui.graphics.Color.White)
+                                    }
+                                    Icon(Icons.Default.KeyboardArrowDown, null, tint = androidx.compose.ui.graphics.Color.White)
+                                }
+                            }
+
+                            androidx.compose.material3.Button(onClick = { protoState = BubbleProtoState.EDITOR_ZOOM }, modifier = Modifier.fillMaxWidth()) {
+                                Text("Finalizar Enfoque", fontSize = 10.sp)
+                            }
+                        }
+                    }
+                }
+
+                BubbleProtoState.EDITOR_HIERARCHY -> {
+                    Row(modifier = Modifier.size(design.expandedWidth.dp, 300.dp)) {
+                        // Área central (zoom mantenido por graphicsLayer)
+                        Box(modifier = Modifier.weight(1f)) {
+                            // El contenido se ve a través del Surface padre
+                        }
+
+                        // Lista de Jerarquía lateral derecho
+                        Column(
+                            modifier = Modifier
+                                .width(120.dp)
+                                .fillMaxHeight()
+                                .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.8f))
+                                .padding(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text("Jerarquía", color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+
+                            val hierarchy = listOf(
+                                "Root" to "Layout Raíz",
+                                "Content" to "Contenedor",
+                                "PlusBtn" to "Botón (+)",
+                                "GoalText" to "Texto Meta",
+                                "ProgBar" to "Barra de Progreso",
+                                "StatsRow" to "Fila de KM"
+                            )
+
+                            hierarchy.forEach { (id, label) ->
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth().pointerInput(Unit) {
+                                        detectTapGestures(onTap = {
+                                            highlightedElementId = id
+                                        })
+                                    },
+                                    color = if (highlightedElementId == id) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.3f) else androidx.compose.ui.graphics.Color.Transparent,
+                                    shape = RoundedCornerShape(4.dp)
+                                ) {
+                                    Text(label, color = androidx.compose.ui.graphics.Color.White, fontSize = 9.sp, modifier = Modifier.padding(4.dp))
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.weight(1f))
+
+                            androidx.compose.material3.Button(
+                                onClick = {
+                                    selectedElementId = highlightedElementId
+                                    protoState = BubbleProtoState.EDITOR_FOCUS
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(2.dp)
+                            ) {
+                                Text("Confirmar", fontSize = 10.sp)
+                            }
+                        }
+                    }
+                }
+
+                BubbleProtoState.EDIT_DESIGN -> {
+                    val scrollState = rememberScrollState()
+                    Column(
+                        modifier = Modifier
+                            .padding(16.dp)
+                            .fillMaxWidth(0.95f)
+                            .height(400.dp)
+                            .verticalScroll(scrollState),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        BubblePreview(
+                            design.collapsedSize, design.expandedPadding, design.expandedSpacing, design.expandedCornerRadius, design.progressBarHeight,
+                            design.plusButtonSize, design.playButtonSize, design.playIconSize, design.textFontSize, design.collapsedIconSize, design.collapsedTextSize,
+                            design.expandedWidth, design.tonalElevation, design.shadowElevation, design.bubbleAlpha, design.innerSpacing, design.alertFontSize,
+                            design.plusTextSize, design.goalTextSize, design.collapsedReserveTextSize, design.textAlpha, design.progressBarCornerRadius,
+                            protoPalette, protoTextColor
+                        )
+
+                        Text("Dimensiones Base", fontWeight = FontWeight.Bold, color = protoTextColor, modifier = Modifier.padding(top = 8.dp))
+
+                        Column {
+                            Text("Tamaño Colapsada: ${design.collapsedSize.toInt()}", color = protoTextColor, fontSize = 11.sp)
+                            Slider(value = design.collapsedSize, onValueChange = { design = design.copy(collapsedSize = it) }, valueRange = 40f..120f)
+                        }
+
+                        Column {
+                            Text("Ancho Expandida: ${design.expandedWidth.toInt()}", color = protoTextColor, fontSize = 11.sp)
+                            Slider(value = design.expandedWidth, onValueChange = { design = design.copy(expandedWidth = it) }, valueRange = 80f..250f)
+                        }
+
+                        Column {
+                            Text("Padding Expandida: ${design.expandedPadding.toInt()}", color = protoTextColor, fontSize = 11.sp)
+                            Slider(value = design.expandedPadding, onValueChange = { design = design.copy(expandedPadding = it) }, valueRange = 0f..40f)
+                        }
+
+                        Column {
+                            Text("Espaciado Expandida: ${design.expandedSpacing.toInt()}", color = protoTextColor, fontSize = 11.sp)
+                            Slider(value = design.expandedSpacing, onValueChange = { design = design.copy(expandedSpacing = it) }, valueRange = 0f..30f)
+                        }
+
+                        Column {
+                            Text("Esquinas: ${design.expandedCornerRadius.toInt()}", color = protoTextColor, fontSize = 11.sp)
+                            Slider(value = design.expandedCornerRadius, onValueChange = { design = design.copy(expandedCornerRadius = it) }, valueRange = 0f..60f)
+                        }
+
+                        Text("Componentes", fontWeight = FontWeight.Bold, color = protoTextColor, modifier = Modifier.padding(top = 8.dp))
+
+                        Column {
+                            Text("Alto Barra: ${design.progressBarHeight.toInt()}", color = protoTextColor, fontSize = 11.sp)
+                            Slider(value = design.progressBarHeight, onValueChange = { design = design.copy(progressBarHeight = it) }, valueRange = 10f..50f)
+                        }
+
+                        Column {
+                            Text("Botón '+': ${design.plusButtonSize.toInt()}", color = protoTextColor, fontSize = 11.sp)
+                            Slider(value = design.plusButtonSize, onValueChange = { design = design.copy(plusButtonSize = it) }, valueRange = 20f..60f)
+                        }
+
+                        Column {
+                            Text("Botón Play/Pause: ${design.playButtonSize.toInt()}", color = protoTextColor, fontSize = 11.sp)
+                            Slider(value = design.playButtonSize, onValueChange = { design = design.copy(playButtonSize = it) }, valueRange = 20f..70f)
+                        }
+
+                        Column {
+                            Text("Ícono Play/Pause: ${design.playIconSize.toInt()}", color = protoTextColor, fontSize = 11.sp)
+                            Slider(value = design.playIconSize, onValueChange = { design = design.copy(playIconSize = it) }, valueRange = 10f..50f)
+                        }
+
+                        Text("Visualización", fontWeight = FontWeight.Bold, color = protoTextColor, modifier = Modifier.padding(top = 8.dp))
+
+                        Column {
+                            Text("Transparencia: ${String.format("%.2f", design.bubbleAlpha)}", color = protoTextColor, fontSize = 11.sp)
+                            Slider(value = design.bubbleAlpha, onValueChange = { design = design.copy(bubbleAlpha = it) }, valueRange = 0.3f..1f)
+                        }
+
+                        Column {
+                            Text("Elevación Tonal: ${design.tonalElevation.toInt()}", color = protoTextColor, fontSize = 11.sp)
+                            Slider(value = design.tonalElevation, onValueChange = { design = design.copy(tonalElevation = it) }, valueRange = 0f..20f)
+                        }
+
+                        Column {
+                            Text("Elevación Sombra: ${design.shadowElevation.toInt()}", color = protoTextColor, fontSize = 11.sp)
+                            Slider(value = design.shadowElevation, onValueChange = { design = design.copy(shadowElevation = it) }, valueRange = 0f..20f)
+                        }
+
+                        Text("Textos e Íconos", fontWeight = FontWeight.Bold, color = protoTextColor, modifier = Modifier.padding(top = 8.dp))
+
+                        Column {
+                            Text("Fuente General: ${design.textFontSize.toInt()}", color = protoTextColor, fontSize = 11.sp)
+                            Slider(value = design.textFontSize, onValueChange = { design = design.copy(textFontSize = it) }, valueRange = 6f..24f)
+                        }
+
+                        Column {
+                            Text("Ícono Colapsada: ${design.collapsedIconSize.toInt()}", color = protoTextColor, fontSize = 11.sp)
+                            Slider(value = design.collapsedIconSize, onValueChange = { design = design.copy(collapsedIconSize = it) }, valueRange = 8f..40f)
+                        }
+
+                        Column {
+                            Text("Fuente Colapsada: ${design.collapsedTextSize.toInt()}", color = protoTextColor, fontSize = 11.sp)
+                            Slider(value = design.collapsedTextSize, onValueChange = { design = design.copy(collapsedTextSize = it) }, valueRange = 6f..20f)
+                        }
+
+                        Text("Ajustes Finos", fontWeight = FontWeight.Bold, color = protoTextColor, modifier = Modifier.padding(top = 8.dp))
+
+                        Column {
+                            Text("Fuente Botón '+': ${design.plusTextSize.toInt()}", color = protoTextColor, fontSize = 11.sp)
+                            Slider(value = design.plusTextSize, onValueChange = { design = design.copy(plusTextSize = it) }, valueRange = 6f..32f)
+                        }
+
+                        Column {
+                            Text("Fuente Meta: ${design.goalTextSize.toInt()}", color = protoTextColor, fontSize = 11.sp)
+                            Slider(value = design.goalTextSize, onValueChange = { design = design.copy(goalTextSize = it) }, valueRange = 6f..24f)
+                        }
+
+                        Column {
+                            Text("Fuente Reserva Colapsada: ${design.collapsedReserveTextSize.toInt()}", color = protoTextColor, fontSize = 11.sp)
+                            Slider(value = design.collapsedReserveTextSize, onValueChange = { design = design.copy(collapsedReserveTextSize = it) }, valueRange = 4f..16f)
+                        }
+
+                        Column {
+                            Text("Alpha Texto: ${String.format("%.2f", design.textAlpha)}", color = protoTextColor, fontSize = 11.sp)
+                            Slider(value = design.textAlpha, onValueChange = { design = design.copy(textAlpha = it) }, valueRange = 0.2f..1f)
+                        }
+
+                        Column {
+                            Text("Esquinas Barra: ${design.progressBarCornerRadius.toInt()}", color = protoTextColor, fontSize = 11.sp)
+                            Slider(value = design.progressBarCornerRadius, onValueChange = { design = design.copy(progressBarCornerRadius = it) }, valueRange = 0f..30f)
+                        }
+
+                        Text("Teclado y Otros", fontWeight = FontWeight.Bold, color = protoTextColor, modifier = Modifier.padding(top = 8.dp))
+
+                        Column {
+                            Text("Tamaño Botón: ${design.keypadButtonSize.toInt()}", color = protoTextColor, fontSize = 11.sp)
+                            Slider(value = design.keypadButtonSize, onValueChange = { design = design.copy(keypadButtonSize = it) }, valueRange = 30f..80f)
+                        }
+
+                        Column {
+                            Text("Alto Botón OK: ${design.keypadOkHeight.toInt()}", color = protoTextColor, fontSize = 11.sp)
+                            Slider(value = design.keypadOkHeight, onValueChange = { design = design.copy(keypadOkHeight = it) }, valueRange = 30f..80f)
+                        }
+
+                        Column {
+                            Text("Fuente Teclado: ${design.keypadFontSize.toInt()}", color = protoTextColor, fontSize = 11.sp)
+                            Slider(value = design.keypadFontSize, onValueChange = { design = design.copy(keypadFontSize = it) }, valueRange = 10f..40f)
+                        }
+
+                        Column {
+                            Text("Fuente OK: ${design.keypadOkFontSize.toInt()}", color = protoTextColor, fontSize = 11.sp)
+                            Slider(value = design.keypadOkFontSize, onValueChange = { design = design.copy(keypadOkFontSize = it) }, valueRange = 10f..40f)
+                        }
+
+                        Column {
+                            Text("Espaciado Teclas: ${design.keypadSpacing.toInt()}", color = protoTextColor, fontSize = 11.sp)
+                            Slider(value = design.keypadSpacing, onValueChange = { design = design.copy(keypadSpacing = it) }, valueRange = 0f..16f)
+                        }
+
+                        Column {
+                            Text("Padding Contenedor: ${design.containerPadding.toInt()}", color = protoTextColor, fontSize = 11.sp)
+                            Slider(value = design.containerPadding, onValueChange = { design = design.copy(containerPadding = it) }, valueRange = 0f..40f)
+                        }
+
+                        Column {
+                            Text("Espaciado Contenedor: ${design.containerSpacing.toInt()}", color = protoTextColor, fontSize = 11.sp)
+                            Slider(value = design.containerSpacing, onValueChange = { design = design.copy(containerSpacing = it) }, valueRange = 0f..32f)
+                        }
+
+                        Column {
+                            Text("Espaciado Interno: ${design.innerSpacing.toInt()}", color = protoTextColor, fontSize = 11.sp)
+                            Slider(value = design.innerSpacing, onValueChange = { design = design.copy(innerSpacing = it) }, valueRange = 0f..16f)
+                        }
+
+                        Column {
+                            Text("Fuente Alerta: ${design.alertFontSize.toInt()}", color = protoTextColor, fontSize = 11.sp)
+                            Slider(value = design.alertFontSize, onValueChange = { design = design.copy(alertFontSize = it) }, valueRange = 6f..20f)
+                        }
+
+                        androidx.compose.material3.Button(
+                            onClick = { protoState = BubbleProtoState.EXPANDED },
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                        ) {
+                            Text("Volver")
+                        }
                     }
                 }
             }
